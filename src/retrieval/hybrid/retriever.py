@@ -12,19 +12,18 @@ from src.retrieval.hybrid.config import (
     BM25_TOP_K,
     EMBEDDING_TOP_K,
     FINAL_TOP_K,
+    JINA_API_KEY,
     RERANK_CANDIDATE_K,
     RERANK_ENABLED,
     RERANK_TOP_K,
-    RERANKER_BATCH_SIZE,
-    RERANKER_DEVICE,
-    RERANKER_MAX_LENGTH,
+    RERANKER_API_URL,
     RERANKER_MODEL,
-    RERANKER_USE_FP16,
+    RERANKER_TIMEOUT_SECONDS,
     RRF_K,
     HybridRetrievalConfig,
 )
 from src.retrieval.hybrid.filters import add_security_pre_filter, apply_post_filters, pre_filters
-from src.retrieval.hybrid.reranker import BGEReranker, BaseReranker, RerankerConfig
+from src.retrieval.hybrid.reranker import BaseReranker, JinaReranker, JinaRerankerConfig
 from src.retrieval.hybrid.rrf import fuse_rankings
 from src.retrieval.hybrid.schemas import RetrievalDiagnostics
 
@@ -48,10 +47,9 @@ class HybridRetriever:
         reranker_model: str = RERANKER_MODEL,
         rerank_candidate_k: int = RERANK_CANDIDATE_K,
         rerank_top_k: int = RERANK_TOP_K,
-        reranker_max_length: int = RERANKER_MAX_LENGTH,
-        reranker_batch_size: int = RERANKER_BATCH_SIZE,
-        reranker_use_fp16: bool = RERANKER_USE_FP16,
-        reranker_device: str = RERANKER_DEVICE,
+        reranker_api_url: str = RERANKER_API_URL,
+        reranker_timeout_seconds: int = RERANKER_TIMEOUT_SECONDS,
+        jina_api_key: str = JINA_API_KEY,
         reranker: BaseReranker | None = None,
     ) -> None:
         self.config = HybridRetrievalConfig(
@@ -69,10 +67,9 @@ class HybridRetriever:
             reranker_model=reranker_model,
             rerank_candidate_k=rerank_candidate_k,
             rerank_top_k=rerank_top_k,
-            reranker_max_length=reranker_max_length,
-            reranker_batch_size=reranker_batch_size,
-            reranker_use_fp16=reranker_use_fp16,
-            reranker_device=reranker_device,
+            reranker_api_url=reranker_api_url,
+            reranker_timeout_seconds=reranker_timeout_seconds,
+            jina_api_key=jina_api_key,
         )
         _validate_config(self.config)
         self.bm25 = BM25Retriever.load(self.config.bm25_index_path)
@@ -83,13 +80,12 @@ class HybridRetriever:
         self.embedding = EmbeddingRetriever(embedding_config)
         self.reranker = reranker
         if self.config.rerank_enabled and self.reranker is None:
-            self.reranker = BGEReranker(
-                RerankerConfig(
+            self.reranker = JinaReranker(
+                JinaRerankerConfig(
+                    api_key=self.config.jina_api_key,
                     model_name=self.config.reranker_model,
-                    max_length=self.config.reranker_max_length,
-                    batch_size=self.config.reranker_batch_size,
-                    use_fp16=self.config.reranker_use_fp16,
-                    device=self.config.reranker_device,
+                    api_url=self.config.reranker_api_url,
+                    timeout_seconds=self.config.reranker_timeout_seconds,
                 )
             )
         self.last_diagnostics = RetrievalDiagnostics()
@@ -195,10 +191,8 @@ def _validate_config(config: HybridRetrievalConfig) -> None:
         raise ValueError("rerank_candidate_k debe ser <= bm25_top_k + embedding_top_k.")
     if config.rerank_enabled and config.rerank_top_k <= 0:
         raise ValueError("rerank_top_k debe ser mayor que 0.")
-    if config.reranker_batch_size <= 0:
-        raise ValueError("reranker_batch_size debe ser mayor que 0.")
-    if config.reranker_max_length <= 0:
-        raise ValueError("reranker_max_length debe ser mayor que 0.")
+    if config.reranker_timeout_seconds <= 0:
+        raise ValueError("reranker_timeout_seconds debe ser mayor que 0.")
     if config.rrf_k <= 0:
         raise ValueError("rrf_k debe ser mayor que 0.")
     if config.bm25_weight <= 0 or config.embedding_weight <= 0:

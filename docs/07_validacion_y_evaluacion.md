@@ -204,7 +204,7 @@ La validacion de retrieval cubre RRF, filtros, seguridad, reranking y metricas. 
 - los resultados sin nivel de seguridad se excluyen cuando se exige un maximo;
 - `evaluate_results` calcula hit@k y MRR;
 - `DeterministicReranker` promociona evidencia lexica;
-- `BGEReranker` ordena por score de modelo, preserva trazabilidad y cachea modelo;
+- `JinaReranker` reordena por el score devuelto por la API, conserva trazabilidad y valida indices y puntuaciones;
 - se aplica compatibilidad al tokenizer del reranker cuando falta `prepare_for_model`.
 
 `HybridRetriever.search` registra diagnostics internos con conteos y tiempos: `bm25_count`, `embedding_count`, `hybrid_count`, `reranked_count`, `warnings` y `timings`. Esos diagnostics no se imprimen automaticamente en todos los formatos, pero quedan en `last_diagnostics`.
@@ -445,7 +445,7 @@ Riesgos metodologicos generales:
 Con la evidencia disponible no puede afirmarse:
 
 - una precision, recall, MRR o hit rate real del sistema sobre el corpus completo;
-- una mejora cuantitativa por usar RRF o reranking BGE;
+- una mejora cuantitativa por usar RRF o reranking mediante Jina;
 - calidad factual de las respuestas generadas;
 - reduccion cuantificada de alucinaciones;
 - correccion automatica de citas;

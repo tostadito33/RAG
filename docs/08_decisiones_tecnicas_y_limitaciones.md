@@ -150,7 +150,7 @@ La tabla siguiente sintetiza decisiones tecnicas verificables. Las justificacion
 | Separacion de indice BM25 e indice vectorial | Carpetas `data/indexes/bm25` y `data/indexes/chroma` | Mantener mecanismos de retrieval independientes | Permite reconstruir o diagnosticar cada indice por separado | Reduce acoplamiento directo | Requiere sincronizar ambos con los mismos chunks | Base de la arquitectura hibrida |
 | Retrieval hibrido | `HybridRetriever` en `src/retrieval/hybrid/retriever.py` | Combinar fortalezas lexicas y semanticas | Fusionar rankings puede aumentar cobertura sin elegir un unico retriever | Mayor flexibilidad | Mas parametros y posible latencia adicional | Determina que contexto llega al LLM |
 | RRF | `src/retrieval/hybrid/rrf.py`; `HYBRID_RRF_K` | Fusionar rankings heterogeneos | RRF evita comparar directamente scores de naturaleza distinta | Simple y robusto para listas rankeadas | Requiere calibrar top-k y k | Afecta orden y presencia de chunks en contexto |
-| Reranking BGE opcional | `src/retrieval/hybrid/reranker.py`; `RERANK_ENABLED` | Reordenar candidatos con modelo cruzado | Un reranker puede evaluar mejor la relacion query-fragmento que scores independientes | Potencial mejora de precision | Dependencia pesada de `FlagEmbedding`, `torch` y recursos locales | Aumenta coste/latencia del retrieval |
+| Reranking Jina opcional | `src/retrieval/hybrid/reranker.py`; `RERANK_ENABLED` | Reordenar candidatos mediante API especializada | Un reranker puede evaluar la relacion query-fragmento despues de RRF | Potencial mejora de precision | Dependencia de red, credencial, cuota, privacidad y proveedor | Aumenta latencia y consumo externo del retrieval |
 | Filtros por metadatos y seguridad | `src/retrieval/hybrid/filters.py`; campos `security_level_id`, `document_id`, `source_file` | Restringir candidatos segun condiciones | Los filtros permiten controlar el espacio de busqueda | Mayor trazabilidad y control | No equivalen a control de acceso completo | Necesarios para escenarios corporativos, pero insuficientes por si solos |
 | Generacion con LLM local via Ollama | `src/generation/ollama/client.py`; `OLLAMA_BASE_URL` | Convertir evidencia recuperada en respuesta natural | Separar LLM local de APIs de extraccion/embedding reduce dependencia de proveedor en generacion | Control local del modelo generativo | Requiere Ollama operativo y modelo disponible | La respuesta depende del contexto y del prompt |
 | Prompts externos | `prompts/page_extraction_prompt.txt`; `prompts/document_structure_prompt.txt`; prompts en generador | Centralizar instrucciones de LLM | Facilita revisar el comportamiento sin tocar logica de pipeline | Mejora mantenibilidad | Cambios de prompt pueden alterar salidas sin cambiar codigo | Requiere versionado y validacion tras cambios |
@@ -227,7 +227,7 @@ Mezclar embeddings generados con modelos o dimensiones distintos dentro de una m
 
 El retrieval hibrido combina BM25 y embeddings. La implementacion permite ejecutar ambos, aplicar filtros, fusionar rankings con RRF y aplicar reranking local si esta habilitado. Esta decision puede ser adecuada porque BM25 y embeddings cometen errores distintos: uno depende mas de coincidencia lexica y el otro de proximidad semantica.
 
-Los filtros disponibles permiten restringir por metadatos como `document_id`, `source_file`, `security_level_id` y `chunking_version`. La fusion RRF evita comparar directamente scores que no son homogeneos. El reranking BGE reevalua candidatos mediante un modelo cruzado local.
+Los filtros disponibles permiten restringir por metadatos como `document_id`, `source_file`, `security_level_id` y `chunking_version`. La fusion RRF evita comparar directamente scores que no son homogeneos. El reranking de Jina reevalua candidatos mediante una API remota.
 
 Los compromisos son:
 
@@ -302,7 +302,7 @@ Cambios que obligan a regenerar artefactos:
 La arquitectura favorece parcialmente la reproducibilidad mediante configuracion externa, comandos CLI, artefactos persistentes e indices locales. Los mecanismos verificables son:
 
 - `.env.example` con variables de rutas, modelos, modos de extraccion, parametros de retrieval, reranking y Ollama.
-- `requirements.txt` con dependencias Python, incluyendo OpenAI, PyMuPDF, Chroma, rank-bm25, FlagEmbedding y torch.
+- `requirements.txt` con dependencias Python, incluyendo OpenAI, PyMuPDF, Chroma y rank-bm25.
 - `src/config.py` para carga central de configuracion de extraccion y rutas principales.
 - Configuraciones especificas en modulos BM25, embeddings, retrieval hibrido y Ollama.
 - CLI para ejecutar fases completas o parciales.
@@ -324,9 +324,9 @@ La reproducibilidad no es absoluta. El sistema depende de servicios externos par
 | Indices obsoletos | Indices persistentes separados de outputs | Retrieval sobre chunks antiguos | Comandos de reconstruccion | Requiere disciplina manual |
 | Artefactos no versionados o generados localmente | `outputs/`, `data/indexes/` | Dificultad de reproducir estado exacto en otro entorno | Stats y configs persistidos | Pendiente de estrategia formal |
 | Falta de semillas globales | No se observa control de semillas para LLM/API | Resultados no deterministas en fases generativas | Temperatura baja en Ollama | Limitacion verificable |
-| Dependencias del entorno | `torch==2.11.0+cu128`, FlagEmbedding, Ollama | Diferencias CPU/GPU o instalacion | `requirements.txt` | Requiere documentacion operacional |
+| Dependencias del entorno | OpenAI, Jina API y Ollama | Red, credenciales, cuotas y disponibilidad | `.env`, `requirements.txt` | Requiere documentacion operacional |
 | Rutas locales | Defaults `PDFs`, `outputs`, `data/indexes` | Problemas si cambia estructura de proyecto | Configuracion por `.env` | Riesgo moderado |
-| Diferencias CPU/GPU | Reranker `device=auto`, `RERANKER_USE_FP16` | Latencia y compatibilidad variables | Fallback parcial fp32 en reranker | Requiere pruebas por entorno |
+| Dependencia del proveedor de reranking | Jina API | Latencia, cuota y disponibilidad variables | Timeout y validacion de respuesta | Requiere pruebas integradas por entorno |
 
 Un aspecto pendiente de confirmar es la politica formal de versionado de artefactos generados. El repositorio contiene outputs e indices, pero no se observa un mecanismo completo de manifest o snapshot que relacione de forma inmutable corpus, prompts, configuracion, modelos e indices.
 
@@ -388,7 +388,7 @@ El rendimiento y coste del sistema dependen de varias fases. El repositorio cont
 | Persistencia Chroma | Retrieval vectorial | Escalabilidad local limitada por almacenamiento/recursos | `data/indexes/chroma/`; `chromadb` | No hay pruebas de corpus grande | Medir latencia por tamano de coleccion |
 | BM25 local | Retrieval lexico | Indexacion y busqueda en memoria/disco local | `rank-bm25`, `bm25_index.pkl` | No hay pruebas de carga | Medir tiempos de carga y consulta |
 | RRF | Retrieval hibrido | Coste bajo de fusion sobre listas top-k | `rrf.py`; top-k configurables | No se mide impacto aislado | Mantener top-k razonables y evaluados |
-| Reranking BGE | Retrieval hibrido | Aumenta latencia y uso CPU/GPU | `FlagEmbedding`, `torch`, `RERANK_CANDIDATE_K`, `RERANK_TOP_K` | No hay benchmark formal | Medir con y sin reranking |
+| Reranking Jina | Retrieval hibrido | Aumenta latencia y consumo de cuota | `JINA_API_KEY`, `RERANK_CANDIDATE_K`, `RERANK_TOP_K` | No hay benchmark formal | Medir con y sin reranking |
 | Generacion Ollama | Respuesta final | Latencia dependiente de modelo local, hardware y contexto | `OllamaClient`, `OLLAMA_NUM_CTX`, `RAG_MAX_CONTEXT_CHARS` | No hay tiempos por respuesta versionados | Registrar latencia y longitud de contexto |
 | Ejecucion por lotes | CLI y pipeline | Permite procesar corpus completo, pero puede acumular coste | `process-all`, `chunk-all`, index-dir, batch | No hay planificador ni control de cuotas | Anadir logs/resumen operativo por lote |
 | Reindexacion | BM25 y embeddings | Puede ser costosa si se regenera todo | Comandos de indexacion separados | No hay indexacion incremental confirmada | Evaluar reconstruccion incremental o manifests |
@@ -447,7 +447,7 @@ Esta seccion resume limitaciones verificables. La prioridad indicada es una reco
 | Sin CI/CD confirmado | No se observa configuracion de pipeline de integracion | Regresiones no detectadas automaticamente | Media | Tests unittest locales | Anadir CI con compile y tests |
 | Observabilidad limitada | Logs y stats, pero sin monitorizacion central | Dificil analizar fallos en produccion | Media | Logging y archivos de estadisticas | Metricas estructuradas por fase |
 | Gestion manual de credenciales | `.env` y variables de entorno | Riesgo operativo | Alta en produccion | `.env.example` sin secretos | Gestor de secretos y politicas de rotacion |
-| Dependencias pesadas de entorno | torch CUDA, FlagEmbedding, Ollama | Instalacion y portabilidad complejas | Media | `requirements.txt` | Documentar perfiles CPU/GPU |
+| Dependencias externas de inferencia | OpenAI, Jina API y Ollama | Configuracion, privacidad y disponibilidad | Media | `.env`, documentacion oficial | Documentar credenciales, cuotas y fallos |
 
 ### 10.6 Limitaciones de evaluacion
 

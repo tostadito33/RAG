@@ -10,7 +10,7 @@ La calidad de esta fase depende directamente de la calidad del retrieval. Si los
 
 El riesgo principal de esta fase es la generacion no fundamentada. Un LLM puede producir texto plausible aunque el contexto sea insuficiente, ambiguo o contradictorio. Por ello, la implementacion actual introduce instrucciones explicitas de grounding en `src/generation/ollama/generator.py`: usar exclusivamente el contexto, no inventar datos y citar fuentes con marcadores `[S1]`, `[S2]`, etc. Esta instruccion reduce el riesgo operativo, pero no lo elimina: el codigo no implementa verificacion posterior de factualidad, comprobacion automatica de citas ni validacion semantica de cada afirmacion.
 
-Dentro de la arquitectura real, la generacion se situa despues de BM25, embeddings, fusion RRF y reranking local BGE cuando este esta activado:
+Dentro de la arquitectura real, la generacion se situa despues de BM25, embeddings, fusion RRF y reranking mediante Jina API cuando este esta activado:
 
 ```text
 PDFs
@@ -18,7 +18,7 @@ PDFs
     -> chunks.json
     -> BM25 + embeddings OpenAI/Chroma
     -> retrieval hibrido con RRF
-    -> reranking local BGE, si esta activado
+    -> reranking mediante Jina API, si esta activado
     -> contexto numerado [S1], [S2], ...
     -> Ollama /api/chat
     -> respuesta Markdown o JSON
@@ -61,7 +61,7 @@ Reciprocal Rank Fusion por chunk_id
     ->
 Postfiltrado por metadatos y max_security_level
     ->
-BGEReranker si esta activado
+JinaReranker si esta activado
     ->
 Lista de resultados recuperados
     ->

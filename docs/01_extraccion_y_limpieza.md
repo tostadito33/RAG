@@ -799,7 +799,7 @@ La recuperación híbrida posterior combina resultados de BM25 y embeddings medi
 - BM25 necesita términos literales, códigos, nombres propios y estructura textual no contaminada.
 - Embeddings necesitan fragmentos con contexto semántico suficiente.
 
-El reranking local BGE recibe candidatos ya recuperados. Si la fase de extracción/limpieza produce chunks incompletos o mal segmentados, el reranker solo puede ordenar evidencia deficiente; no puede reconstruir información perdida.
+El reranking mediante Jina API recibe candidatos ya recuperados. Si la fase de extracción/limpieza produce chunks incompletos o mal segmentados, el reranker solo puede ordenar evidencia deficiente; no puede reconstruir información perdida.
 
 Finalmente, `OllamaRAGGenerator` construye contexto numerado desde resultados híbridos. La calidad de la respuesta final depende de que esos resultados contengan contenido completo, trazable y correctamente seccionado.
 

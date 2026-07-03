@@ -4,7 +4,7 @@
 
 El retrieval híbrido es la fase que transforma una consulta del usuario en un conjunto ordenado de chunks documentales candidatos para responder. En un sistema RAG, esta etapa es crítica porque el LLM no consulta directamente los PDFs, el Markdown limpio ni los índices internos: recibe un contexto construido a partir de fragmentos recuperados. Si el retrieval selecciona contenido incompleto, irrelevante o mal filtrado, la generación posterior queda condicionada por esa evidencia.
 
-En este proyecto, el retrieval híbrido combina dos recuperadores independientes: BM25 y embeddings. BM25 aporta recuperación léxica sobre términos exactos, referencias, siglas, códigos, nombres de documentos y expresiones técnicas. La búsqueda vectorial aporta recuperación semántica mediante embeddings OpenAI persistidos en ChromaDB. El módulo híbrido no sustituye a esos índices, sino que los orquesta, aplica filtros, fusiona rankings mediante Reciprocal Rank Fusion (RRF), y opcionalmente rerankea los candidatos con un modelo local BGE.
+En este proyecto, el retrieval híbrido combina dos recuperadores independientes: BM25 y embeddings. BM25 aporta recuperación léxica sobre términos exactos, referencias, siglas, códigos, nombres de documentos y expresiones técnicas. La búsqueda vectorial aporta recuperación semántica mediante embeddings OpenAI persistidos en ChromaDB. El módulo híbrido no sustituye a esos índices, sino que los orquesta, aplica filtros, fusiona rankings mediante Reciprocal Rank Fusion (RRF), y opcionalmente rerankea los candidatos mediante Jina API.
 
 La fase se ubica después de la indexación BM25 y vectorial, y antes de la generación con Ollama. Su salida mantiene trazabilidad hacia `chunk_id`, documento, páginas, sección, puntuaciones y metadatos, de modo que el generador pueda construir un contexto con fuentes citables.
 
@@ -18,7 +18,7 @@ Los objetivos implementados son:
 | Fusionar rankings heterogéneos | `fuse_rankings` | Evita sumar scores BM25 y vectoriales que no comparten escala. |
 | Deduplicar candidatos por chunk | `fuse_rankings`, clave `chunk_id` | Evita que el mismo chunk aparezca dos veces si lo devuelven ambos recuperadores. |
 | Aplicar filtros por metadatos | `pre_filters`, `add_security_pre_filter`, `apply_post_filters` | Restringe resultados por documento, fuente, versión o seguridad. |
-| Rerankear candidatos fusionados | `BGEReranker`, `HybridRetriever.search` | Reordena candidatos con un modelo cross-encoder local. |
+| Rerankear candidatos fusionados | `JinaReranker`, `HybridRetriever.search` | Reordena candidatos mediante la API remota de Jina. |
 | Preservar trazabilidad | `fusion`, `rerank`, metadatos heredados | Permite auditar de dónde procede cada resultado. |
 | Permitir ejecución parcial si se configura | `allow_partial` en `_safe_search` | Puede devolver resultados de una fuente si la otra falla. |
 | Exponer CLI operativa | `src/retrieval/hybrid/cli.py` | Permite buscar, comparar, evaluar, ejecutar batch y generar respuestas. |
@@ -83,7 +83,7 @@ No se deben interpretar estas técnicas como garantía de factualidad. Solo mejo
 | Orquestador | `src/retrieval/hybrid/retriever.py` | Ejecuta BM25, embeddings, RRF, filtros, reranking y diagnósticos. | Query, índices, filtros. | Lista de resultados híbridos. | BM25, embeddings, filtros, RRF, reranker. |
 | Filtros | `src/retrieval/hybrid/filters.py` | Construye prefiltros y postfiltros. | Metadatos y límites de seguridad. | Resultados filtrados. | Ninguna externa. |
 | RRF | `src/retrieval/hybrid/rrf.py` | Fusiona rankings por `chunk_id`. | Listas BM25/embedding. | Ranking `hybrid_rrf`. | Ninguna externa. |
-| Reranker | `src/retrieval/hybrid/reranker.py` | Reordena candidatos con BGE o reranker determinista de pruebas. | Query y resultados fusionados. | Ranking rerankeado. | `FlagEmbedding`, `torch`, tokenizer BM25. |
+| Reranker | `src/retrieval/hybrid/reranker.py` | Reordena candidatos con Jina API o con el reranker determinista de pruebas. | Query y resultados fusionados. | Ranking rerankeado. | API HTTPS de Jina; tokenizer BM25 solo para el reranker determinista. |
 | Diagnóstico | `src/retrieval/hybrid/diagnostics.py` | Calcula hit@k, MRR y comparativas por modo. | Dataset y función de búsqueda. | Métricas JSON. | `json`. |
 | Formateo | `src/retrieval/hybrid/formatter.py` | Genera salida JSON, pretty, chunks y compare. | Resultados. | Texto o JSON serializado. | `json`. |
 | Esquemas | `src/retrieval/hybrid/schemas.py` | Define diagnósticos de recuperación. | Conteos y timings. | `RetrievalDiagnostics`. | `dataclasses`. |
@@ -270,21 +270,19 @@ Valores por defecto:
 
 | Parámetro | Valor por defecto | Origen |
 | --------- | ----------------- | ------ |
-| `RERANKER_MODEL` | `BAAI/bge-reranker-v2-m3` | `src/retrieval/hybrid/config.py` |
+| `JINA_API_KEY` | Sin valor por defecto | `.env`; obligatoria si el reranking está activo |
+| `RERANKER_MODEL` | `jina-reranker-v3` | `src/retrieval/hybrid/config.py` |
+| `RERANKER_API_URL` | `https://api.jina.ai/v1/rerank` | `.env`/config |
+| `RERANKER_TIMEOUT_SECONDS` | `60` | `.env`/config |
 | `RERANK_CANDIDATE_K` | `30` | `.env`/config |
 | `RERANK_TOP_K` | `6` | `.env`/config |
-| `RERANKER_MAX_LENGTH` | `1024` | `.env`/config |
-| `RERANKER_BATCH_SIZE` | `2` | `.env`/config |
-| `RERANKER_USE_FP16` | `True` | `.env`/config |
-| `RERANKER_DEVICE` | `auto` | `.env`/config |
-
-El reranker principal es `BGEReranker`, basado en `FlagEmbedding.FlagReranker`. Se ejecuta localmente. Construye pares:
+El reranker principal es `JinaReranker`. Envía la consulta y los textos candidatos a `POST /v1/rerank` con autenticación Bearer. Construye los documentos enviados a partir de:
 
 ```python
 (query, _chunk_text(result))
 ```
 
-`_chunk_text` incluye documento, sección y contenido del chunk. El modelo devuelve scores normalizados mediante `compute_score(..., normalize=True)`. El reranker ordena por `reranker_score` descendente, usa `rrf_score` como desempate y conserva el orden original como último criterio.
+`_chunk_text` incluye documento, sección y contenido del chunk. La API devuelve `index` y `relevance_score`; el cliente valida ambos campos, recompone los candidatos originales y conserva sus metadatos y trazas RRF.
 
 El resultado rerankeado cambia:
 
@@ -324,7 +322,7 @@ Mecanismos reales:
 | Deduplicación por `chunk_id` | `fused.setdefault(chunk_id, _base_result(result))` | Unifica el mismo chunk recuperado por BM25 y embeddings. | No detecta duplicados textuales con IDs distintos. |
 | Preferencia de payload | `_prefer_result` favorece resultado embedding si tiene contenido al menos igual de largo. | Conserva un único contenido/metadatos para el chunk fusionado. | No evalúa calidad semántica del payload. |
 | `final_top_k` | `fuse_rankings` corta la lista fusionada. | Limita tamaño de salida. | Puede excluir chunks relevantes fuera del corte. |
-| `rerank_top_k` | `BGEReranker.rerank` corta resultados rerankeados. | Reduce contexto final. | Depende de que el candidato relevante llegara al reranker. |
+| `rerank_top_k` | `JinaReranker.rerank` limita `top_n` y la salida. | Reduce contexto final y consumo de respuesta. | Depende de que el candidato relevante llegara al reranker. |
 
 No hay MMR, diversificación por documento, límite por fuente, agrupación de chunks consecutivos, deduplicación por similitud, ni expansión de contexto padre-hijo.
 
@@ -365,7 +363,7 @@ Ejemplo simplificado de resultado fusionado y rerankeado:
   "embedding_score": 0.82,
   "reranker_score": 0.91,
   "rerank": {
-    "method": "bge-reranker-v2-m3",
+    "method": "jina:jina-reranker-v3",
     "original_rank": 1,
     "original_score": 0.0325,
     "rrf_score": 0.0325,
@@ -402,7 +400,7 @@ data/indexes/bm25
 data/indexes/chroma
 ```
 
-La búsqueda vectorial requiere `OPENAI_API_KEY` porque genera el embedding de la query. Si se usa reranker BGE, se requieren las dependencias `FlagEmbedding`, `transformers` y `torch` incluidas en `requirements.txt`.
+La búsqueda vectorial requiere `OPENAI_API_KEY` porque genera el embedding de la query. Si se usa el reranker de Jina, se requieren `JINA_API_KEY`, conectividad HTTPS y cuota disponible. Puede desactivarse con `--no-rerank`.
 
 Variables relevantes:
 
@@ -412,13 +410,12 @@ HYBRID_EMBEDDING_TOP_K=40
 HYBRID_FINAL_TOP_K=10
 HYBRID_RRF_K=60
 RERANK_ENABLED=true
-RERANKER_MODEL=BAAI/bge-reranker-v2-m3
+JINA_API_KEY=tu_api_key_de_jina
+RERANKER_MODEL=jina-reranker-v3
+RERANKER_API_URL=https://api.jina.ai/v1/rerank
+RERANKER_TIMEOUT_SECONDS=60
 RERANK_CANDIDATE_K=30
 RERANK_TOP_K=6
-RERANKER_MAX_LENGTH=1024
-RERANKER_BATCH_SIZE=2
-RERANKER_USE_FP16=true
-RERANKER_DEVICE=auto
 ```
 
 ### Búsqueda híbrida
@@ -485,7 +482,7 @@ python -m src.retrieval.hybrid.cli answer-chat --bm25-index data/indexes/bm25 --
 | Pesos BM25/embedding configurables | `bm25_weight`, `embedding_weight` | Permite ajustar influencia relativa. | Flexibilidad. | Sin evaluación, el ajuste puede ser arbitrario. | Afecta orden RRF. |
 | Prefiltros y postfiltros | `pre_filters`, `apply_post_filters` | Evita resultados fuera de restricciones. | Doble control antes y después de fusión. | Filtros incorrectos reducen cobertura. | Mejora control operativo. |
 | Seguridad por nivel máximo | `add_security_pre_filter`, `apply_post_filters` | Excluir niveles superiores. | Mecanismo simple y verificable. | No es autorización por usuario. | Reduce exposición si metadatos son correctos. |
-| Reranking BGE local | `BGEReranker` | Reordenar candidatos fusionados con modelo cross-encoder. | Refina ranking sobre top candidatos. | Coste computacional y dependencia de modelo local. | Mejora selección final potencial, sin métrica cuantificada. |
+| Reranking Jina API | `JinaReranker` | Reordenar candidatos fusionados mediante un servicio especializado. | Evita cargar el modelo local y conserva la interfaz de ranking. | Dependencia de red, credencial, cuota, privacidad y proveedor. | Mejora potencial sin métrica cuantificada. |
 | `allow_partial` | `_safe_search` | Manejar fallo de una fuente. | Degradación controlada si se activa. | Puede ocultar pérdida de cobertura. | Aumenta disponibilidad a costa de señales. |
 | Diagnósticos | `RetrievalDiagnostics` | Registrar conteos, warnings y tiempos. | Facilita depuración. | No se persisten automáticamente. | Apoya análisis operativo. |
 | Contexto con fuentes | `build_evidence_context` | Preparar evidencia para LLM. | Citas y límites de contexto. | No expande contexto padre. | Mejora trazabilidad de respuesta. |
@@ -503,8 +500,8 @@ python -m src.retrieval.hybrid.cli answer-chat --bm25-index data/indexes/bm25 --
 | Fallo BM25 o embeddings | `_safe_search` | Propaga error o devuelve vacío si `allow_partial=True`. | Resultados parciales reducen cobertura. |
 | Filtro sin coincidencias | Filtros/pre/post | Devuelve lista vacía. | Puede confundirse con ausencia real de información. |
 | Seguridad sin metadato | `apply_post_filters` | Descarta si hay `max_security_level`. | Puede perder chunks con metadatos incompletos. |
-| Reranker FP16 falla | `BGEReranker` | Reintenta en FP32. | Puede seguir fallando o aumentar latencia. |
-| Reranker devuelve número incorrecto de scores | `BGEReranker.rerank` | Lanza `RuntimeError`. | Interrumpe si no se maneja arriba. |
+| Jina devuelve error HTTP o falla la red | `JinaReranker` | Lanza `RuntimeError` con contexto no sensible. | Interrumpe la consulta si no se desactiva el reranking. |
+| Jina devuelve índices o scores inválidos | `JinaReranker.rerank` | Lanza `RuntimeError`. | Evita asociar scores a chunks incorrectos. |
 | Sin fuentes para generación | `OllamaRAGGenerator.answer` | Responde que no hay contexto suficiente. | No intenta nueva búsqueda. |
 
 ### Limitaciones actuales
@@ -520,7 +517,7 @@ Limitaciones observables:
 | Sin diversificación | No hay MMR ni límites por documento. | Puede concentrar resultados en una fuente. |
 | Sin parent-child retrieval | No hay expansión contextual jerárquica. | El contexto puede ser parcial. |
 | Dataset de evaluación no presente | No existe `data/evaluation/` inspeccionado. | No hay métricas locales reproducibles. |
-| Reranker costoso | BGE local usa `FlagEmbedding`/`torch`. | Puede requerir GPU/CPU y memoria. |
+| Reranker remoto | Jina API consume cuota y envía consulta y candidatos al proveedor. | Puede introducir latencia, indisponibilidad y consideraciones de privacidad. |
 | Dependencia de OpenAI para embeddings de query | `EmbeddingRetriever` usa `OpenAIEmbeddingClient`. | La búsqueda híbrida depende de API key/red para la rama vectorial. |
 
 ### Aspectos pendientes de confirmar
@@ -576,7 +573,7 @@ La calidad final depende de la cadena completa: limpieza, chunking, indexación,
 
 ## 19. Conclusión
 
-El retrieval híbrido es el punto de integración entre índices y generación. En este proyecto ejecuta BM25 y búsqueda vectorial, aplica filtros por metadatos, fusiona rankings mediante RRF, deduplica por `chunk_id`, puede rerankear con BGE local y devuelve resultados trazables para consulta, comparación, evaluación o generación con Ollama.
+El retrieval híbrido es el punto de integración entre índices y generación. En este proyecto ejecuta BM25 y búsqueda vectorial, aplica filtros por metadatos, fusiona rankings mediante RRF, deduplica por `chunk_id`, puede rerankear mediante Jina API y devuelve resultados trazables para consulta, comparación, evaluación o generación con Ollama.
 
 Las decisiones principales son mantener índices separados, fusionar por posiciones en lugar de sumar scores, conservar metadatos de origen, aplicar seguridad por nivel máximo cuando se solicita y usar reranking sobre un conjunto limitado de candidatos. Estas decisiones responden a la necesidad de combinar coincidencia exacta y similitud semántica sin perder auditoría documental.
 

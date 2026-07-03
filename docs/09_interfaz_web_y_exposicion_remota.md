@@ -334,7 +334,7 @@ La consulta se envia al retriever como texto plano. El retriever aplica:
 - busqueda BM25;
 - busqueda vectorial con Chroma;
 - fusion RRF;
-- reranking local BGE si esta activado.
+- reranking mediante Jina API si esta activado.
 
 El generador `OllamaRAGGenerator` recibe los chunks recuperados. En `build_evidence_context()`, cada resultado se transforma en fuente numerada `[S1]`, `[S2]`, etc., con `chunk_id`, documento, paginas y seccion. Si no hay suficientes fuentes, se devuelve una respuesta de ausencia de contexto suficiente. Si hay evidencia, el generador llama al cliente de Ollama y construye un `RAGAnswer`.
 
@@ -352,7 +352,7 @@ Si retrieval o generacion fallan, la excepcion se captura en `do_POST()` y se de
 - Coleccion Chroma `rag_chunks_openai`, salvo que se indique otra con `--chroma-collection`.
 - Ollama accesible en `OLLAMA_BASE_URL` o mediante `--ollama-base-url`.
 - Modelo de Ollama configurado mediante `OLLAMA_MODEL` o `--ollama-model`.
-- Si el reranker esta activado, dependencias de `FlagEmbedding`, `transformers` y `torch`.
+- Si el reranker esta activado, `JINA_API_KEY`, conectividad y cuota disponible en Jina API.
 
 ### Comando local principal
 
@@ -486,7 +486,7 @@ Estas limitaciones no significan que el tunel sea inservible; significan que no 
 | `python-dotenv` | `requirements.txt` | Cargar variables desde `.env`. | Si se usan variables de entorno del proyecto, si. | Defaults o argumentos CLI pueden no coincidir con el entorno esperado. |
 | `rank-bm25` | `requirements.txt` | Soportar indice BM25. | Para retrieval hibrido. | Fallo al recuperar por via lexica. |
 | `chromadb` | `requirements.txt` | Acceso a indice vectorial. | Para retrieval hibrido. | Fallo al recuperar embeddings. |
-| `FlagEmbedding`, `transformers`, `torch` | `requirements.txt` | Reranking BGE local. | Si `RERANK_ENABLED=true`. | Fallo o imposibilidad de reranking. |
+| Jina Reranker API | `JINA_API_KEY` y configuracion de retrieval | Reranking remoto. | Si `RERANK_ENABLED=true`. | Fallo de red, autenticacion, cuota o disponibilidad. |
 | `OLLAMA_MODEL` | `.env.example`, `load_ollama_generation_config()` | Modelo usado por generacion. | Recomendado. | Se usa fallback `qwen2.5:1.5b` si no se pasa argumento ni env. |
 | `OLLAMA_BASE_URL` | `.env.example`, `load_ollama_generation_config()` | URL de Ollama. | Si Ollama no esta en `http://localhost:11434`. | Fallo de conexion a Ollama. |
 | `OLLAMA_TIMEOUT_SECONDS` | `.env.example` | Timeout del cliente Ollama. | No, tiene default. | Generaciones largas pueden fallar antes o esperar demasiado. |

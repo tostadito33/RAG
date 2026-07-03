@@ -19,17 +19,15 @@ from src.retrieval.hybrid.config import (
     RERANK_CANDIDATE_K,
     RERANK_ENABLED,
     RERANK_TOP_K,
-    RERANKER_BATCH_SIZE,
-    RERANKER_DEVICE,
-    RERANKER_MAX_LENGTH,
+    RERANKER_API_URL,
     RERANKER_MODEL,
-    RERANKER_USE_FP16,
+    RERANKER_TIMEOUT_SECONDS,
 )
 from src.retrieval.hybrid.retriever import HybridRetriever
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Recuperacion hibrida BM25 + embeddings con RRF y reranking local BGE.")
+    parser = argparse.ArgumentParser(description="Recuperacion hibrida BM25 + embeddings con RRF y reranking mediante Jina API.")
     parser.add_argument("--log-level", default="INFO")
     subparsers = parser.add_subparsers(dest="command", required=True)
     search = subparsers.add_parser("search")
@@ -204,10 +202,8 @@ def _add_rerank_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--rerank-candidate-k", type=int, default=RERANK_CANDIDATE_K)
     parser.add_argument("--rerank-top-k", type=int, default=RERANK_TOP_K)
     parser.add_argument("--reranker-model", default=RERANKER_MODEL)
-    parser.add_argument("--reranker-max-length", type=int, default=RERANKER_MAX_LENGTH)
-    parser.add_argument("--reranker-batch-size", type=int, default=RERANKER_BATCH_SIZE)
-    parser.add_argument("--reranker-device", default=RERANKER_DEVICE, help="auto, cpu, cuda, cuda:0, etc.")
-    parser.add_argument("--no-reranker-fp16", dest="reranker_use_fp16", action="store_false", default=RERANKER_USE_FP16)
+    parser.add_argument("--reranker-api-url", default=RERANKER_API_URL)
+    parser.add_argument("--reranker-timeout", type=int, default=RERANKER_TIMEOUT_SECONDS)
 
 
 def _add_ollama_args(parser: argparse.ArgumentParser) -> None:
@@ -250,10 +246,8 @@ def _retriever(args: argparse.Namespace, **overrides) -> HybridRetriever:
         reranker_model=overrides.get("reranker_model", args.reranker_model),
         rerank_candidate_k=overrides.get("rerank_candidate_k", args.rerank_candidate_k),
         rerank_top_k=overrides.get("rerank_top_k", args.rerank_top_k),
-        reranker_max_length=overrides.get("reranker_max_length", args.reranker_max_length),
-        reranker_batch_size=overrides.get("reranker_batch_size", args.reranker_batch_size),
-        reranker_use_fp16=overrides.get("reranker_use_fp16", args.reranker_use_fp16),
-        reranker_device=overrides.get("reranker_device", args.reranker_device),
+        reranker_api_url=overrides.get("reranker_api_url", args.reranker_api_url),
+        reranker_timeout_seconds=overrides.get("reranker_timeout_seconds", args.reranker_timeout),
     )
 
 

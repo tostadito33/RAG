@@ -4,7 +4,7 @@ Operational guide for coding agents working on this repository.
 
 ## Purpose
 
-This repository implements a corporate RAG pipeline for PDF documents. The current code processes PDFs into clean Markdown, chunks them, indexes them with BM25 and OpenAI/Chroma embeddings, performs hybrid retrieval with RRF and local BGE reranking, and can generate grounded answers with Ollama.
+This repository implements a corporate RAG pipeline for PDF documents. The current code processes PDFs into clean Markdown, chunks them, indexes them with BM25 and OpenAI/Chroma embeddings, performs hybrid retrieval with RRF and Jina API reranking, and can generate grounded answers with Ollama.
 
 The priority is retrieval quality, traceability, and compatibility between pipeline phases.
 
@@ -209,7 +209,7 @@ Implemented in code:
 - BM25 index/search.
 - OpenAI embeddings + Chroma index/search.
 - Hybrid retrieval with RRF.
-- Local BGE reranking.
+- Jina API reranking.
 - Retrieval diagnostics with hit@k and MRR.
 - Ollama answer generation.
 - Unit tests with `unittest`.

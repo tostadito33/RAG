@@ -1,14 +1,20 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
+from src.retrieval.hybrid.config import _reranker_model_env
 from src.retrieval.hybrid.diagnostics import evaluate_results
 from src.retrieval.hybrid.filters import add_security_pre_filter, apply_post_filters
-from src.retrieval.hybrid.reranker import BGEReranker, DeterministicReranker, RerankerConfig
+from src.retrieval.hybrid.reranker import DeterministicReranker, JinaReranker, JinaRerankerConfig
 from src.retrieval.hybrid.rrf import fuse_rankings
 
 
 class HybridRetrievalTests(unittest.TestCase):
+    def test_legacy_bge_model_is_migrated_to_jina(self) -> None:
+        with patch.dict("os.environ", {"RERANKER_MODEL": "BAAI/bge-reranker-v2-m3"}):
+            self.assertEqual(_reranker_model_env(), "jina-reranker-v3")
+
     def test_rrf_promotes_chunk_present_in_both_rankings(self) -> None:
         bm25 = [_result("a", "bm25", 1, 20), _result("shared", "bm25", 2, 10), _result("b", "bm25", 3, 5)]
         embedding = [_result("shared", "embedding", 1, 0.9), _result("c", "embedding", 2, 0.8)]
@@ -91,11 +97,21 @@ class HybridRetrievalTests(unittest.TestCase):
 
         self.assertEqual([item["chunk_id"] for item in filtered], ["allowed"])
 
-    def test_bge_reranker_orders_by_model_score_and_preserves_traceability(self) -> None:
-        BGEReranker._model_cache.clear()
-        reranker = BGEReranker(
-            RerankerConfig(model_name="fake-model", use_fp16=False),
-            model_factory=lambda _model, _fp16: _FakeReranker([0.1, 0.9]),
+    def test_jina_reranker_sends_request_and_preserves_traceability(self) -> None:
+        captured = {}
+
+        def transport(url, headers, payload, timeout):
+            captured.update(url=url, headers=headers, payload=payload, timeout=timeout)
+            return {
+                "results": [
+                    {"index": 1, "relevance_score": 0.9},
+                    {"index": 0, "relevance_score": 0.1},
+                ]
+            }
+
+        reranker = JinaReranker(
+            JinaRerankerConfig(api_key="jina_test", model_name="jina-reranker-v3", timeout_seconds=12),
+            transport=transport,
         )
         results = [
             {**_result("a", "hybrid_rrf", 1, 0.5), "fusion": {"rrf_score": 0.5, "bm25_rank": 1}},
@@ -110,31 +126,25 @@ class HybridRetrievalTests(unittest.TestCase):
         self.assertEqual(reranked[0]["rrf_score"], 0.4)
         self.assertEqual(reranked[0]["embedding_rank"], 1)
         self.assertIn("metadata", reranked[0])
+        self.assertEqual(reranked[0]["rerank"]["method"], "jina:jina-reranker-v3")
+        self.assertEqual(captured["url"], "https://api.jina.ai/v1/rerank")
+        self.assertEqual(captured["headers"]["Authorization"], "Bearer jina_test")
+        self.assertEqual(captured["payload"]["query"], "contrato mantenimiento")
+        self.assertEqual(captured["payload"]["top_n"], 2)
+        self.assertEqual(len(captured["payload"]["documents"]), 2)
+        self.assertEqual(captured["timeout"], 12)
 
-    def test_bge_reranker_model_is_cached(self) -> None:
-        BGEReranker._model_cache.clear()
-        calls = {"count": 0}
+    def test_jina_reranker_requires_api_key(self) -> None:
+        with self.assertRaisesRegex(ValueError, "JINA_API_KEY"):
+            JinaReranker(JinaRerankerConfig(api_key=""))
 
-        def factory(_model: str, _fp16: bool) -> _FakeReranker:
-            calls["count"] += 1
-            return _FakeReranker([1.0])
-
-        BGEReranker(RerankerConfig(model_name="cached-fake", use_fp16=False), model_factory=factory)
-        BGEReranker(RerankerConfig(model_name="cached-fake", use_fp16=False), model_factory=factory)
-
-        self.assertEqual(calls["count"], 1)
-
-    def test_bge_reranker_patches_tokenizer_without_prepare_for_model(self) -> None:
-        BGEReranker._model_cache.clear()
-        reranker = BGEReranker(
-            RerankerConfig(model_name="compat-fake", use_fp16=False),
-            model_factory=lambda _model, _fp16: _FakeFlagEmbeddingModelWithoutPrepare(),
+    def test_jina_reranker_rejects_out_of_range_index(self) -> None:
+        reranker = JinaReranker(
+            JinaRerankerConfig(api_key="jina_test"),
+            transport=lambda *_args: {"results": [{"index": 4, "relevance_score": 0.7}]},
         )
-
-        reranked = reranker.rerank("renovacion contrato", [_result("a", "hybrid_rrf", 1, 0.5)], top_k=1)
-
-        self.assertEqual(reranked[0]["chunk_id"], "a")
-        self.assertEqual(reranked[0]["reranker_score"], 0.7)
+        with self.assertRaisesRegex(RuntimeError, "fuera de rango"):
+            reranker.rerank("renovacion contrato", [_result("a", "hybrid_rrf", 1, 0.5)], top_k=1)
 
 
 def _result(
@@ -161,38 +171,6 @@ def _result(
             "chunking_version": "1.0",
         },
     }
-
-
-class _FakeReranker:
-    def __init__(self, scores: list[float]) -> None:
-        self.scores = scores
-
-    def compute_score(self, pairs, **_kwargs):
-        return self.scores[: len(pairs)]
-
-
-class _FakeFlagEmbeddingModelWithoutPrepare:
-    def __init__(self) -> None:
-        self.tokenizer = _FakeTokenizerWithoutPrepare()
-
-    def compute_score(self, pairs, **_kwargs):
-        item = self.tokenizer.prepare_for_model([1, 2], [3, 4], truncation="only_second", max_length=6)
-        self.tokenizer.pad([item], padding=True, return_tensors="pt")
-        return [0.7 for _pair in pairs]
-
-
-class _FakeTokenizerWithoutPrepare:
-    def build_inputs_with_special_tokens(self, first, second=None):
-        return [0, *first, 2, *(second or []), 2]
-
-    def create_token_type_ids_from_sequences(self, first, second=None):
-        return [0] * len(self.build_inputs_with_special_tokens(first, second))
-
-    def num_special_tokens_to_add(self, pair=False):
-        return 3 if pair else 2
-
-    def pad(self, items, **_kwargs):
-        return items
 
 
 if __name__ == "__main__":

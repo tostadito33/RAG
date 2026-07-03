@@ -13,7 +13,7 @@ El proyecto implementa un pipeline RAG documental sobre PDFs corporativos. El al
 - Indexacion BM25 local.
 - Indexacion vectorial con OpenAI embeddings y ChromaDB.
 - Recuperacion hibrida BM25 + embeddings mediante RRF.
-- Reranking local con `FlagEmbedding` y `BAAI/bge-reranker-v2-m3`.
+- Reranking remoto con Jina API y modelo configurable, por defecto `jina-reranker-v3`.
 - Generacion final con Ollama a partir de chunks recuperados.
 - Tests unitarios con `unittest`.
 
@@ -96,7 +96,7 @@ PDFs/*.pdf
   -> HybridRetriever.search
   -> BM25Retriever.search + EmbeddingRetriever.search
   -> RRF
-  -> BGEReranker si esta activo
+  -> JinaReranker si esta activo
   -> OllamaRAGGenerator.answer
   -> respuesta Markdown o JSON con fuentes
 ```
@@ -152,7 +152,7 @@ python -m src.retrieval.hybrid.cli chat-ui --ngrok --host 127.0.0.1 --port 7860 
 - BM25 depende de `chunks.json`.
 - Embeddings dependen de `chunks.json`, `OPENAI_API_KEY` y Chroma.
 - Retrieval hibrido depende de indice BM25 y persistencia Chroma.
-- Reranking depende de `FlagEmbedding`, `torch` y el modelo BGE.
+- Reranking depende de `JINA_API_KEY`, conectividad y cuota disponible en Jina API.
 - Generacion depende de retrieval hibrido y Ollama local.
 
 No acoplar BM25 con embeddings: ambos consumen `chunks.json` y producen resultados en formato comun.
@@ -278,7 +278,7 @@ Variables principales en `.env.example`:
 - Seguridad/duplicados: `DEFAULT_SECURITY_LEVEL`, `SKIP_DUPLICATES`
 - Limpieza: `CLEANING_SINGLE_PASS_MAX_CHARS`, `CLEANING_BATCH_MAX_CHARS`
 - Embeddings/Chroma: `OPENAI_EMBEDDING_MODEL`, `OPENAI_EMBEDDING_DIMENSIONS`, `CHROMA_PERSIST_DIR`, `CHROMA_COLLECTION_NAME`, `EMBEDDING_BATCH_SIZE`
-- Retrieval/reranking: `HYBRID_BM25_TOP_K`, `HYBRID_EMBEDDING_TOP_K`, `HYBRID_FINAL_TOP_K`, `HYBRID_RRF_K`, `RERANK_ENABLED`, `RERANKER_MODEL`, `RERANK_CANDIDATE_K`, `RERANK_TOP_K`, `RERANKER_MAX_LENGTH`, `RERANKER_BATCH_SIZE`, `RERANKER_USE_FP16`, `RERANKER_DEVICE`
+- Retrieval/reranking: `HYBRID_BM25_TOP_K`, `HYBRID_EMBEDDING_TOP_K`, `HYBRID_FINAL_TOP_K`, `HYBRID_RRF_K`, `RERANK_ENABLED`, `JINA_API_KEY`, `RERANKER_MODEL`, `RERANKER_API_URL`, `RERANKER_TIMEOUT_SECONDS`, `RERANK_CANDIDATE_K`, `RERANK_TOP_K`
 - Generacion: `OLLAMA_MODEL`, `OLLAMA_BASE_URL`, `OLLAMA_TEMPERATURE`, `OLLAMA_NUM_CTX`, `OLLAMA_NUM_PREDICT`, `OLLAMA_TIMEOUT_SECONDS`, `RAG_MAX_CONTEXT_CHARS`, `RAG_MAX_CHUNK_CHARS`
 
 No incluir `.env` real en documentacion ni commits.
@@ -342,7 +342,7 @@ Cobertura funcional de tests:
 - Chunking y actualizacion de metadata.
 - BM25, tokenizador, persistencia y busqueda.
 - Embeddings, carga de chunks, metadatos Chroma y formato de resultados.
-- RRF, filtros, seguridad, reranking BGE/determinista y evaluacion.
+- RRF, filtros, seguridad, reranking Jina/determinista y evaluacion.
 - Generacion Ollama con cliente falso.
 
 ## Riesgos y limitaciones
@@ -351,7 +351,7 @@ Cobertura funcional de tests:
 - OpenAI es requisito para extraccion, limpieza y embeddings.
 - Ollama debe estar arrancado para generacion final.
 - El dataset `data/evaluation/retrieval_questions.json` se usa en ejemplos, pero no existe confirmado en el arbol actual.
-- El reranker BGE puede requerir recursos importantes; la deteccion `auto` usa CUDA si esta disponible y CPU si no.
+- El reranker de Jina introduce dependencia de red, credencial, cuota y disponibilidad del proveedor; puede desactivarse con `--no-rerank`.
 - Algunos outputs reales muestran mojibake en texto extraido/limpio; no hay fase general de reparacion de encoding para todos los artefactos.
 - `cleaner.py` contiene utilidades de limpieza determinista y validacion critica, pero el flujo principal actual usa canonicalizacion directa con OpenAI desde `processor.py`.
 - La clase `OllamaGenerationConfig` declara un default de modelo, pero el loader efectivo usa `.env` o `qwen2.5:1.5b`; `.env.example` propone `llama3.1:8b`.

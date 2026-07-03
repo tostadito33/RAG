@@ -34,7 +34,7 @@ pregunta del usuario
 -> EmbeddingRetriever.search
 -> Reciprocal Rank Fusion
 -> filtros técnicos y de nivel máximo de seguridad
--> reranking BGE local, si está habilitado
+-> reranking mediante Jina API, si está habilitado
 -> contexto numerado [S1], [S2]
 -> Ollama /api/chat
 -> respuesta con fuentes
@@ -90,7 +90,7 @@ No se ha localizado un módulo funcional `src/agents/`.
 | `src/chunking/chunker.py` | Lee `document_limpio.md` y `document_metadata.json`; genera `chunks.json`; actualiza metadata con sección `chunking`. | `chunk_document_folder()`, `Chunk.to_dict()`. |
 | `src/indexing/bm25/` | Construcción, persistencia y consulta BM25 local. | `BM25Indexer`, `BM25Retriever`, `SpanishBM25Tokenizer`. |
 | `src/indexing/embeddings/` | Carga chunks, genera embeddings OpenAI, persiste en Chroma y consulta vectorial. | `EmbeddingIndexer`, `EmbeddingRetriever`. |
-| `src/retrieval/hybrid/` | Recuperación híbrida, RRF, filtros, reranking, diagnósticos, CLI y UI. | `HybridRetriever`, `fuse_rankings()`, `BGEReranker`, `cli.py`, `chat_ui.py`. |
+| `src/retrieval/hybrid/` | Recuperación híbrida, RRF, filtros, reranking, diagnósticos, CLI y UI. | `HybridRetriever`, `fuse_rankings()`, `JinaReranker`, `cli.py`, `chat_ui.py`. |
 | `src/generation/ollama/` | Construcción de contexto, cliente Ollama, generación y formateo. | `build_evidence_context()`, `OllamaRAGGenerator`, `OllamaClient`. |
 | `tests/` | Tests unitarios con dobles/fakes para evitar APIs externas. | `test_processor.py`, `test_chunking.py`, `test_hybrid_retrieval.py`, etc. |
 
@@ -142,7 +142,7 @@ La muestra `outputs/AHORA_CRM/chunks.json` confirma esta estructura. En esa mism
 | Pydantic | Schemas de extracción, metadata y validación. | `schemas.py`, `metadata.py`. |
 | rank-bm25 | Implementación BM25 si está disponible. | `BM25Indexer`; fallback `LocalBM25Okapi`. |
 | ChromaDB | Persistencia vectorial local. | `get_collection()` y artefactos `chroma.sqlite3`. |
-| FlagEmbedding | Reranking BGE local. | `BGEReranker`, modelo por defecto `BAAI/bge-reranker-v2-m3`. |
+| Jina API | Reranking remoto de candidatos. | `JinaReranker`, modelo por defecto `jina-reranker-v3`. |
 | torch / transformers | Dependencias del reranker local. | `requirements.txt`, `reranker.py`. |
 | Ollama | Generación local mediante `/api/chat`. | `OllamaClient`. |
 | ngrok | Túnel temporal para `chat-ui`. | `ngrok.py`, `chat_ui_ngrok.py`. |
@@ -214,7 +214,7 @@ Estos números describen el estado local inspeccionado; no son un contrato perma
 | Recuperación léxica | Implementado y verificable | `BM25Retriever.search()`. |
 | Recuperación semántica | Implementado y verificable | `EmbeddingRetriever.search()`. |
 | Fusión RRF | Implementado y verificable | `fuse_rankings()`, tests. |
-| Reranking local BGE | Implementado y verificable | `BGEReranker`, tests con fake. |
+| Reranking mediante Jina API | Implementado y verificable con transporte simulado | `JinaReranker`, tests con fake de la API. |
 | Reranker determinista | Implementado parcialmente | Existe para tests/diagnóstico, no es el reranker operativo por defecto. |
 | Filtros por metadata | Implementado y verificable | `filters.py`, BM25 y embeddings. |
 | Generación con Ollama | Implementado y verificable | `OllamaRAGGenerator`, `OllamaClient`, tests con cliente falso. |
@@ -249,4 +249,3 @@ Estos números describen el estado local inspeccionado; no son un contrato perma
 | Cambiar `content_for_embedding`, modelo o dimensiones | Requiere reconstruir Chroma. |
 | Cambiar semántica de `security_level_id` | Requiere revisar filtros, índices existentes, tests y UI. |
 | Cambiar prompts de extracción/limpieza | Requiere reprocesar documentos afectados y revisar calidad manualmente. |
-

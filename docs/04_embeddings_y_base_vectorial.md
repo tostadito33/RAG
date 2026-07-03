@@ -438,7 +438,7 @@ Resultados léxicos          Resultados semánticos
 
 La fusión se realiza mediante `fuse_rankings`, que agrupa por `chunk_id` y calcula contribuciones RRF a partir del ranking de cada recuperador. No se suman directamente las puntuaciones BM25 y vectoriales. Los resultados fusionados incluyen el campo `fusion`, con información de recuperadores coincidentes, ranks y scores originales.
 
-Los filtros se aplican antes de la búsqueda mediante `pre_filters` y `add_security_pre_filter`, y después de la fusión mediante `apply_post_filters`. El reranking BGE es posterior a RRF y no forma parte de la indexación vectorial.
+Los filtros se aplican antes de la búsqueda mediante `pre_filters` y `add_security_pre_filter`, y después de la fusión mediante `apply_post_filters`. El reranking mediante Jina API es posterior a RRF y no forma parte de la indexación vectorial.
 
 La generación con Ollama consume los chunks finales del retrieval, no la colección vectorial directamente. `build_evidence_context` construye bloques con `chunk_id`, documento, páginas, sección y contenido, y el generador responde usando ese contexto.
 
@@ -449,7 +449,7 @@ Funcionalidades implementadas:
 | Búsqueda vectorial independiente | Implementada. |
 | Búsqueda BM25 independiente | Implementada. |
 | Fusión BM25 + embeddings por RRF | Implementada. |
-| Reranking local BGE posterior | Implementado en retrieval híbrido. |
+| Reranking remoto mediante Jina API | Implementado en retrieval híbrido. |
 | Generación con Ollama sobre resultados recuperados | Implementada. |
 | Normalización directa de scores BM25/vectoriales | No implementada. |
 | Actualización incremental selectiva documentada | No implementada. |
@@ -654,4 +654,3 @@ Las decisiones más relevantes son mantener separado el índice vectorial del í
 La fase resuelve la limitación de depender exclusivamente de coincidencias exactas, pero introduce riesgos propios: dependencia de API externa, coste, necesidad de reindexación ante cambios, posible recuperación de contenido solo relacionado y ausencia de evaluación cuantitativa específica en el repositorio.
 
 Para mantener la compatibilidad del sistema, deben permanecer alineados `chunks.json`, `content_for_embedding`, `chunk_id`, modelo de embeddings, dimensiones, metadatos de filtros, colección Chroma, BM25 y retrieval híbrido. Cualquier cambio en estos contratos requiere revisar o regenerar los artefactos afectados antes de confiar en los resultados recuperados.
-

@@ -1,5 +1,6 @@
 ﻿from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,6 +8,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv(Path.cwd() / ".env")
+
+logger = logging.getLogger(__name__)
 
 
 def _int_env(name: str, default: int) -> int:
@@ -21,6 +24,17 @@ def _bool_env(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "y", "si", "s"}
 
 
+def _reranker_model_env() -> str:
+    model = os.getenv("RERANKER_MODEL", "jina-reranker-v3").strip()
+    if model == "BAAI/bge-reranker-v2-m3":
+        logger.warning(
+            "RERANKER_MODEL=%s pertenece al reranker local anterior; usando jina-reranker-v3.",
+            model,
+        )
+        return "jina-reranker-v3"
+    return model
+
+
 BM25_TOP_K = _int_env("HYBRID_BM25_TOP_K", 40)
 EMBEDDING_TOP_K = _int_env("HYBRID_EMBEDDING_TOP_K", 40)
 FINAL_TOP_K = _int_env("HYBRID_FINAL_TOP_K", 10)
@@ -30,11 +44,10 @@ EMBEDDING_WEIGHT = 1.0
 RERANK_ENABLED = _bool_env("RERANK_ENABLED", True)
 RERANK_CANDIDATE_K = _int_env("RERANK_CANDIDATE_K", 30)
 RERANK_TOP_K = _int_env("RERANK_TOP_K", 3)
-RERANKER_MODEL = os.getenv("RERANKER_MODEL", "BAAI/bge-reranker-v2-m3")
-RERANKER_MAX_LENGTH = _int_env("RERANKER_MAX_LENGTH", 1024)
-RERANKER_BATCH_SIZE = _int_env("RERANKER_BATCH_SIZE", 2)
-RERANKER_USE_FP16 = _bool_env("RERANKER_USE_FP16", True)
-RERANKER_DEVICE = os.getenv("RERANKER_DEVICE", "auto")
+RERANKER_MODEL = _reranker_model_env()
+RERANKER_API_URL = os.getenv("RERANKER_API_URL", "https://api.jina.ai/v1/rerank")
+RERANKER_TIMEOUT_SECONDS = _int_env("RERANKER_TIMEOUT_SECONDS", 60)
+JINA_API_KEY = os.getenv("JINA_API_KEY", "")
 
 
 @dataclass(frozen=True)
@@ -53,9 +66,6 @@ class HybridRetrievalConfig:
     rerank_candidate_k: int = RERANK_CANDIDATE_K
     rerank_top_k: int = RERANK_TOP_K
     reranker_model: str = RERANKER_MODEL
-    reranker_max_length: int = RERANKER_MAX_LENGTH
-    reranker_batch_size: int = RERANKER_BATCH_SIZE
-    reranker_use_fp16: bool = RERANKER_USE_FP16
-    reranker_device: str = RERANKER_DEVICE
-
-
+    reranker_api_url: str = RERANKER_API_URL
+    reranker_timeout_seconds: int = RERANKER_TIMEOUT_SECONDS
+    jina_api_key: str = JINA_API_KEY

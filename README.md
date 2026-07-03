@@ -23,7 +23,7 @@ PDFs originales
 -> indice BM25 local + indice vectorial OpenAI/Chroma
 -> recuperacion hibrida BM25 + embeddings
 -> fusion RRF
--> reranking local BGE opcional/por defecto
+-> reranking remoto con Jina API opcional/por defecto
 -> contexto numerado
 -> respuesta final con Ollama
 ```
@@ -69,7 +69,7 @@ Instalacion:
 pip install -r requirements.txt
 ```
 
-Las dependencias principales son `openai`, `pymupdf`, `pydantic`, `rank-bm25`, `chromadb`, `FlagEmbedding`, `transformers` y `torch` con indice CUDA configurado en `requirements.txt`.
+Las dependencias principales son `openai`, `pymupdf`, `pydantic`, `rank-bm25` y `chromadb`. El reranking se consume mediante la API HTTPS de Jina y no requiere cargar un modelo local.
 
 ## Configuracion
 
@@ -100,13 +100,12 @@ HYBRID_EMBEDDING_TOP_K=40
 HYBRID_FINAL_TOP_K=10
 HYBRID_RRF_K=60
 RERANK_ENABLED=true
-RERANKER_MODEL=BAAI/bge-reranker-v2-m3
+JINA_API_KEY=...
+RERANKER_MODEL=jina-reranker-v3
+RERANKER_API_URL=https://api.jina.ai/v1/rerank
+RERANKER_TIMEOUT_SECONDS=60
 RERANK_CANDIDATE_K=30
 RERANK_TOP_K=6
-RERANKER_MAX_LENGTH=1024
-RERANKER_BATCH_SIZE=2
-RERANKER_USE_FP16=true
-RERANKER_DEVICE=auto
 OLLAMA_MODEL=llama3.1:8b
 OLLAMA_BASE_URL=http://localhost:11434
 OLLAMA_TEMPERATURE=0.2
@@ -195,7 +194,7 @@ El indexador vectorial usa `content_for_embedding`; si falta, usa `content`. Chr
 
 ## Recuperacion hibrida
 
-Buscar con BM25 + embeddings + RRF + reranking BGE:
+Buscar con BM25 + embeddings + RRF + reranking mediante Jina API:
 
 ```bash
 python -m src.retrieval.hybrid.cli search --query "Como se renueva el contrato de mantenimiento?" --bm25-index data/indexes/bm25 --chroma-persist-dir data/indexes/chroma --chroma-collection rag_chunks_openai --bm25-top-k 40 --embedding-top-k 40 --rerank-candidate-k 30 --rerank-top-k 6 --show-fusion-details
@@ -327,7 +326,7 @@ outputs/NombreDocumento/
 - `src/chunking/`: lee `document_limpio.md` y `document_metadata.json`, parsea Markdown jerarquico, detecta tablas/listas/clausulas/FAQ y genera `chunks.json`.
 - `src/indexing/bm25/`: tokenizador espanol simple, construccion/persistencia del indice BM25 y busqueda lexica.
 - `src/indexing/embeddings/`: carga chunks, genera embeddings OpenAI por batches, persiste Chroma y recupera resultados vectoriales.
-- `src/retrieval/hybrid/`: aplica filtros, ejecuta BM25 y embeddings, fusiona con Reciprocal Rank Fusion, rerankea con BGE y formatea salidas.
+- `src/retrieval/hybrid/`: aplica filtros, ejecuta BM25 y embeddings, fusiona con Reciprocal Rank Fusion, rerankea mediante Jina API y formatea salidas.
 - `src/generation/ollama/`: cliente HTTP `/api/chat`, preparacion de contexto con fuentes, prompt RAG y formateo Markdown/JSON.
 
 ## Filtros y seguridad
@@ -358,7 +357,7 @@ Los tests actuales son `unittest` y cubren procesado, metadatos/registro, limpie
 - Extraccion, limpieza y embeddings dependen de OpenAI y requieren red/API key.
 - La generacion final requiere Ollama local arrancado y modelo descargado.
 - `data/evaluation/retrieval_questions.json` se usa en ejemplos de CLI, pero no existe como dataset confirmado en el arbol inspeccionado.
-- El reranker BGE puede requerir recursos GPU/CPU significativos; si `RERANKER_DEVICE=auto`, intenta CUDA y cae a CPU si no esta disponible.
+- El reranker de Jina requiere `JINA_API_KEY`, acceso de red y cuota disponible. La API ofrece un nivel gratuito sujeto a limites; no debe asumirse disponibilidad o uso ilimitados.
 - Chroma puede emitir warnings de telemetria durante tests o ejecucion; no implican necesariamente fallo funcional.
 - Existen documentos procesados e indices en el workspace actual, pero pueden quedar desactualizados si se cambia chunking, embeddings o filtros.
 
