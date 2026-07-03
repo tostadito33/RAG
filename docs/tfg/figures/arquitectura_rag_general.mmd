@@ -1,0 +1,75 @@
+flowchart LR
+  subgraph offline["Flujo offline: preparación del conocimiento"]
+    pdfs["PDFs corporativos"]
+    cli["CLI principal\nsrc.cli"]
+    processor["DocumentProcessor\nextracción + limpieza"]
+    raw["document_raw.md"]
+    clean["document_limpio.md"]
+    metadata["document_metadata.json\nregistro + seguridad A-D"]
+    chunker["Chunking semántico jerárquico\nsrc/chunking/chunker.py"]
+    chunks["chunks.json"]
+    bm25build["Indexación BM25\nsrc/indexing/bm25"]
+    chromabuild["Embeddings OpenAI + Chroma\nsrc/indexing/embeddings"]
+    bm25index["data/indexes/bm25"]
+    chromaindex["data/indexes/chroma\ncolección rag_chunks_openai"]
+
+    pdfs --> cli
+    cli --> processor
+    processor --> raw
+    processor --> clean
+    processor --> metadata
+    clean --> chunker
+    metadata --> chunker
+    chunker --> chunks
+    chunks --> bm25build
+    chunks --> chromabuild
+    bm25build --> bm25index
+    chromabuild --> chromaindex
+  end
+
+  subgraph online["Flujo online: consulta y respuesta"]
+    query["Pregunta del usuario"]
+    channels["CLI / chat / UI web local"]
+    hybrid["HybridRetriever"]
+    bm25search["BM25Retriever.search"]
+    vectorsearch["EmbeddingRetriever.search"]
+    rrf["Reciprocal Rank Fusion\npor chunk_id"]
+    filters["Filtros por metadatos\nmax_security_level"]
+    rerank["BGE reranker opcional"]
+    context["Contexto evidencial\n[S1], [S2]"]
+    ollama["Ollama /api/chat"]
+    answer["Respuesta con fuentes"]
+
+    query --> channels
+    channels --> hybrid
+    hybrid --> bm25search
+    hybrid --> vectorsearch
+    bm25search --> rrf
+    vectorsearch --> rrf
+    rrf --> filters
+    filters --> rerank
+    rerank --> context
+    context --> ollama
+    ollama --> answer
+    answer --> channels
+  end
+
+  bm25index -. carga .-> bm25search
+  chromaindex -. consulta .-> vectorsearch
+
+  subgraph external["Dependencias externas verificadas"]
+    openai["OpenAI\nextracción, limpieza, embeddings"]
+    ollamasvc["Servidor Ollama local"]
+    ngrok["ngrok opcional\nexposición temporal"]
+  end
+
+  processor -. usa .-> openai
+  chromabuild -. usa .-> openai
+  ollama -. usa .-> ollamasvc
+  channels -. opcional .-> ngrok
+
+  subgraph outscope["Fuera de alcance implementado"]
+    agents["Agentes de tickets / BD / multiagente"]
+    auth["Autenticación, sesiones y roles"]
+    prod["Despliegue productivo"]
+  end

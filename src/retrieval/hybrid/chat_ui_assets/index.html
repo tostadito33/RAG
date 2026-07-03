@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RAG Chat</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <main>
+      <header>
+        <div class="header-copy">
+          <h1>RAG Chat</h1>
+          <div class="status" id="status">Listo para consultar los documentos indexados.</div>
+        </div>
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Cambiar tema" title="Cambiar tema">
+          <span class="toggle-sky" aria-hidden="true">
+            <span class="toggle-stars"></span>
+            <span class="toggle-cloud toggle-cloud-a"></span>
+            <span class="toggle-cloud toggle-cloud-b"></span>
+            <span class="toggle-orb"></span>
+          </span>
+        </button>
+      </header>
+      <section class="messages" id="messages" aria-live="polite"></section>
+      <form class="composer" id="form">
+        <textarea id="question" placeholder="Escribe tu pregunta..." autocomplete="off" autofocus></textarea>
+        <button class="send-button" id="send" type="submit">Enviar</button>
+      </form>
+    </main>
+    <aside>
+      <p class="side-title">Fuentes recuperadas</p>
+      <div id="sources" class="empty">Las fuentes apareceran aqui despues de cada respuesta.</div>
+    </aside>
+  </div>
+  <script src="/assets/app.js"></script>
+</body>
+</html>
