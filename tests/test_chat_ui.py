@@ -3,8 +3,8 @@ from __future__ import annotations
 import unittest
 from dataclasses import dataclass
 
-from src.generation.ollama.context import EvidenceSource
-from src.generation.ollama.generator import RAGAnswer
+from src.generation.openai.context import EvidenceSource
+from src.generation.openai.generator import RAGAnswer
 from src.retrieval.hybrid.chat_ui import (
     ChatUIApp,
     INDEX_HTML,

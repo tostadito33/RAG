@@ -5,8 +5,8 @@ import json
 import logging
 from pathlib import Path
 
-from src.generation.ollama import OllamaRAGGenerator, load_ollama_generation_config
-from src.generation.ollama.formatter import format_answer_json, format_answer_markdown, format_answer_sources_markdown
+from src.generation.openai import OpenAIRAGGenerator, load_openai_generation_config
+from src.generation.openai.formatter import format_answer_json, format_answer_markdown, format_answer_sources_markdown
 from src.retrieval.hybrid.chat_ui import run_chat_ui
 from src.retrieval.hybrid.chat_ui_ngrok import run_chat_ui_with_ngrok
 from src.retrieval.hybrid.diagnostics import evaluate_retrieval_modes, evaluate_results, load_eval_dataset
@@ -40,19 +40,19 @@ def main() -> None:
     chat.add_argument("--output-format", choices=["chunks", "json", "pretty"], default="chunks")
     chat.add_argument("--show-fusion-details", action="store_true")
 
-    answer = subparsers.add_parser("answer", help="Recupera chunks y genera una respuesta argumentada con Ollama.")
+    answer = subparsers.add_parser("answer", help="Recupera chunks y genera una respuesta argumentada con OpenAI.")
     _add_common_args(answer)
-    _add_ollama_args(answer)
+    _add_openai_generation_args(answer)
     answer.add_argument("--output-format", choices=["markdown", "json"], default="markdown")
 
-    answer_chat = subparsers.add_parser("answer-chat", help="Chat interactivo RAG con recuperacion hibrida + Ollama.")
+    answer_chat = subparsers.add_parser("answer-chat", help="Chat interactivo RAG con recuperacion hibrida + OpenAI.")
     _add_retrieval_args(answer_chat)
-    _add_ollama_args(answer_chat)
+    _add_openai_generation_args(answer_chat)
     answer_chat.add_argument("--output-format", choices=["markdown", "json"], default="markdown")
 
-    chat_ui = subparsers.add_parser("chat-ui", help="Interfaz web local de chat RAG con recuperacion hibrida + Ollama.")
+    chat_ui = subparsers.add_parser("chat-ui", help="Interfaz web local de chat RAG con recuperacion hibrida + OpenAI.")
     _add_retrieval_args(chat_ui)
-    _add_ollama_args(chat_ui)
+    _add_openai_generation_args(chat_ui)
     chat_ui.add_argument("--host", default="127.0.0.1", help="Host de la interfaz web local.")
     chat_ui.add_argument("--port", type=int, default=7860, help="Puerto de la interfaz web local.")
     chat_ui.add_argument("--open-browser", action="store_true", help="Abre la interfaz en el navegador predeterminado.")
@@ -206,13 +206,11 @@ def _add_rerank_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--reranker-timeout", type=int, default=RERANKER_TIMEOUT_SECONDS)
 
 
-def _add_ollama_args(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--ollama-model", default=None, help="Modelo local de Ollama. Por defecto OLLAMA_MODEL.")
-    parser.add_argument("--ollama-base-url", default=None, help="URL base de Ollama. Por defecto OLLAMA_BASE_URL.")
-    parser.add_argument("--ollama-temperature", type=float, default=None)
-    parser.add_argument("--ollama-num-ctx", type=int, default=None)
-    parser.add_argument("--ollama-num-predict", type=int, default=None)
-    parser.add_argument("--ollama-timeout", type=int, default=None)
+def _add_openai_generation_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--openai-generation-model", default=None, help="Modelo de OpenAI. Por defecto OPENAI_GENERATION_MODEL.")
+    parser.add_argument("--openai-reasoning-effort", choices=["none", "low", "medium", "high"], default=None)
+    parser.add_argument("--openai-max-output-tokens", type=int, default=None)
+    parser.add_argument("--openai-generation-timeout", type=int, default=None)
     parser.add_argument("--rag-max-context-chars", type=int, default=None)
     parser.add_argument("--rag-max-chunk-chars", type=int, default=None)
 
@@ -296,7 +294,7 @@ def _run_answer(retriever: HybridRetriever, args: argparse.Namespace) -> None:
 
 def _run_answer_chat(retriever: HybridRetriever, args: argparse.Namespace) -> None:
     generator = _generator(args)
-    print("Modo chat RAG con Ollama. Escribe una pregunta y pulsa Enter. Usa 'salir', 'exit' o Ctrl+C para terminar.")
+    print("Modo chat RAG con OpenAI. Escribe una pregunta y pulsa Enter. Usa 'salir', 'exit' o Ctrl+C para terminar.")
     while True:
         try:
             query = input("\nPregunta> ").strip()
@@ -319,7 +317,7 @@ def _run_answer_chat(retriever: HybridRetriever, args: argparse.Namespace) -> No
             continue
 
 
-def _print_streaming_answer(generator: OllamaRAGGenerator, query: str, results: list[dict]) -> None:
+def _print_streaming_answer(generator: OpenAIRAGGenerator, query: str, results: list[dict]) -> None:
     streamed = False
 
     def write_token(token: str) -> None:
@@ -338,18 +336,16 @@ def _print_streaming_answer(generator: OllamaRAGGenerator, query: str, results: 
         print()
 
 
-def _generator(args: argparse.Namespace) -> OllamaRAGGenerator:
-    config = load_ollama_generation_config(
-        model=args.ollama_model,
-        base_url=args.ollama_base_url,
-        temperature=args.ollama_temperature,
-        num_ctx=args.ollama_num_ctx,
-        num_predict=args.ollama_num_predict,
-        timeout_seconds=args.ollama_timeout,
+def _generator(args: argparse.Namespace) -> OpenAIRAGGenerator:
+    config = load_openai_generation_config(
+        model=args.openai_generation_model,
+        reasoning_effort=args.openai_reasoning_effort,
+        max_output_tokens=args.openai_max_output_tokens,
+        timeout_seconds=args.openai_generation_timeout,
         max_context_chars=args.rag_max_context_chars,
         max_chunk_chars=args.rag_max_chunk_chars,
     )
-    return OllamaRAGGenerator(config)
+    return OpenAIRAGGenerator(config)
 
 
 def _run_batch(retriever: HybridRetriever, args: argparse.Namespace) -> str:

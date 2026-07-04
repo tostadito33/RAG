@@ -4,7 +4,7 @@ Operational guide for coding agents working on this repository.
 
 ## Purpose
 
-This repository implements a corporate RAG pipeline for PDF documents. The current code processes PDFs into clean Markdown, chunks them, indexes them with BM25 and OpenAI/Chroma embeddings, performs hybrid retrieval with RRF and Jina API reranking, and can generate grounded answers with Ollama.
+This repository implements a corporate RAG pipeline for PDF documents. The current code processes PDFs into clean Markdown, chunks them, indexes them with BM25 and OpenAI/Chroma embeddings, performs hybrid retrieval with RRF and Jina API reranking, and generates grounded answers with OpenAI.
 
 The priority is retrieval quality, traceability, and compatibility between pipeline phases.
 
@@ -17,7 +17,7 @@ The priority is retrieval quality, traceability, and compatibility between pipel
 - `src/indexing/bm25/`: local BM25 index and retriever.
 - `src/indexing/embeddings/`: OpenAI embeddings, Chroma persistence, vector retriever.
 - `src/retrieval/hybrid/`: filters, BM25 + embedding search, RRF, reranking, diagnostics, CLI.
-- `src/generation/ollama/`: Ollama client, evidence context, RAG answer generation.
+- `src/generation/openai/`: OpenAI Responses client, evidence context, RAG answer generation.
 - `prompts/`: OpenAI prompts for extraction and cleaning.
 - `tests/`: `unittest` tests.
 
@@ -40,7 +40,7 @@ Phase dependencies:
 - BM25 reads `chunks.json`, primarily `content_for_bm25`.
 - Embeddings read `chunks.json`, primarily `content_for_embedding`.
 - Hybrid retrieval requires both BM25 and Chroma indexes.
-- Ollama generation consumes hybrid retrieval results, not PDFs or raw Markdown.
+- OpenAI generation consumes hybrid retrieval results, not PDFs or raw Markdown.
 
 ## Before Changing a Phase
 
@@ -72,8 +72,8 @@ Hybrid retrieval:
 
 Generation:
 
-- Read `src/generation/ollama/config.py`, `client.py`, `context.py`, `generator.py`, `formatter.py`.
-- Check `tests/test_ollama_generation.py`.
+- Read `src/generation/openai/config.py`, `client.py`, `context.py`, `generator.py`, `formatter.py`.
+- Check `tests/test_openai_generation.py`.
 
 Documentation-only work:
 
@@ -211,7 +211,7 @@ Implemented in code:
 - Hybrid retrieval with RRF.
 - Jina API reranking.
 - Retrieval diagnostics with hit@k and MRR.
-- Ollama answer generation.
+- OpenAI Responses answer generation.
 - Unit tests with `unittest`.
 
 Not confirmed or pending:

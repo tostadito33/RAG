@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from src.generation.ollama.config import OllamaGenerationConfig
+from src.generation.openai.config import OpenAIGenerationConfig
 
 
 @dataclass(frozen=True)
@@ -25,12 +25,11 @@ class EvidenceContext:
     omitted_chunks: int = 0
 
 
-def build_evidence_context(results: list[dict[str, Any]], config: OllamaGenerationConfig) -> EvidenceContext:
+def build_evidence_context(results: list[dict[str, Any]], config: OpenAIGenerationConfig) -> EvidenceContext:
     sources: list[EvidenceSource] = []
     blocks: list[str] = []
     used_chars = 0
     omitted = 0
-
     for index, result in enumerate(results, start=1):
         content = _clean_text(str(result.get("content") or ""))
         if not content:
@@ -55,7 +54,6 @@ def build_evidence_context(results: list[dict[str, Any]], config: OllamaGenerati
         blocks.append(block)
         sources.append(source)
         used_chars += len(block)
-
     return EvidenceContext(text="\n\n".join(blocks), sources=sources, omitted_chunks=omitted)
 
 
@@ -64,8 +62,7 @@ def _format_source_block(source: EvidenceSource, content: str) -> str:
     pages = ", ".join(str(page) for page in source.pages) if source.pages else "sin pagina"
     return (
         f"[{source.label}] chunk_id={source.chunk_id} | documento={source.source_file} | "
-        f"paginas={pages} | seccion={section}\n"
-        f"{content}"
+        f"paginas={pages} | seccion={section}\n{content}"
     )
 
 
@@ -86,4 +83,3 @@ def _is_int_like(value: object) -> bool:
         return True
     except (TypeError, ValueError):
         return False
-

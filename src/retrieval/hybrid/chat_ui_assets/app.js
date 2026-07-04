@@ -94,7 +94,7 @@ form.addEventListener("submit", async (event) => {
     if (!response.ok || data.error) {
       throw new Error(data.error || "Error generando respuesta.");
     }
-    addMessage("assistant", `Respuesta - ${data.model || "Ollama"}`, data.answer || "");
+    addMessage("assistant", `Respuesta - ${data.model || "OpenAI"}`, data.answer || "");
     renderSources(data);
     const total = data.retrieved ? data.retrieved.length : 0;
     status.textContent = `Respuesta generada con ${total} fuente(s) recuperada(s).`;

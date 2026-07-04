@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict
 
-from src.generation.ollama.generator import RAGAnswer
+from src.generation.openai.generator import RAGAnswer
 
 
 def format_answer_markdown(answer: RAGAnswer) -> str:

@@ -4,7 +4,7 @@ import threading
 import webbrowser
 from typing import Any
 
-from src.generation.ollama.generator import OllamaRAGGenerator
+from src.generation.openai.generator import OpenAIRAGGenerator
 from src.retrieval.hybrid.chat_ui import build_chat_ui_server, server_url
 from src.retrieval.hybrid.ngrok import NgrokConfig, start_ngrok_tunnel
 from src.retrieval.hybrid.retriever import HybridRetriever
@@ -12,7 +12,7 @@ from src.retrieval.hybrid.retriever import HybridRetriever
 
 def run_chat_ui_with_ngrok(
     retriever: HybridRetriever,
-    generator: OllamaRAGGenerator,
+    generator: OpenAIRAGGenerator,
     *,
     host: str = "127.0.0.1",
     port: int = 7860,

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from src.generation.ollama.generator import OllamaRAGGenerator
+from src.generation.openai.generator import OpenAIRAGGenerator
 from src.retrieval.hybrid.retriever import HybridRetriever
 
 logger = logging.getLogger(__name__)
@@ -23,7 +23,7 @@ class ChatUIApp:
     def __init__(
         self,
         retriever: HybridRetriever,
-        generator: OllamaRAGGenerator,
+        generator: OpenAIRAGGenerator,
         *,
         filters: dict[str, Any] | None = None,
         max_security_level: int | None = None,
@@ -52,7 +52,7 @@ class ChatUIApp:
 
 def build_chat_ui_server(
     retriever: HybridRetriever,
-    generator: OllamaRAGGenerator,
+    generator: OpenAIRAGGenerator,
     *,
     host: str = "127.0.0.1",
     port: int = 7860,
@@ -92,7 +92,7 @@ def serve_chat_ui_server(
 
 def run_chat_ui(
     retriever: HybridRetriever,
-    generator: OllamaRAGGenerator,
+    generator: OpenAIRAGGenerator,
     *,
     host: str = "127.0.0.1",
     port: int = 7860,

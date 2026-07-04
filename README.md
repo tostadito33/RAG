@@ -1,6 +1,6 @@
 # Pipeline documental RAG empresarial
 
-Este repositorio implementa un pipeline RAG para documentos corporativos en PDF. El objetivo es transformar documentos internos heterogeneos en chunks trazables, indexarlos con busqueda lexica y vectorial, recuperar evidencia relevante con fusion hibrida y generar respuestas argumentadas con un LLM local de Ollama.
+Este repositorio implementa un pipeline RAG para documentos corporativos en PDF. El objetivo es transformar documentos internos heterogeneos en chunks trazables, indexarlos con busqueda lexica y vectorial, recuperar evidencia relevante con fusion hibrida y generar respuestas argumentadas mediante OpenAI.
 
 El proyecto esta orientado a calidad de retrieval, trazabilidad y evolucion modular, no a una demo rapida.
 
@@ -25,7 +25,7 @@ PDFs originales
 -> fusion RRF
 -> reranking remoto con Jina API opcional/por defecto
 -> contexto numerado
--> respuesta final con Ollama
+-> respuesta final con OpenAI Responses API
 ```
 
 ## Estructura relevante
@@ -42,7 +42,7 @@ src/
   retrieval/
     hybrid/                      Retrieval hibrido, RRF, filtros, reranking, CLI
   generation/
-    ollama/                      Cliente Ollama, contexto RAG y formateo de respuestas
+    openai/                      Cliente OpenAI, contexto RAG y formateo de respuestas
 prompts/
   page_extraction_prompt.txt     Prompt de extraccion fiel
   document_structure_prompt.txt  Prompt de limpieza/canonicalizacion
@@ -58,8 +58,7 @@ tests/                           Tests unittest
 - Python 3.11 o compatible con las dependencias instaladas.
 - Dependencias de `requirements.txt`.
 - Clave OpenAI para extraccion, limpieza y embeddings.
-- Ollama instalado y arrancado para generacion final.
-- Modelo Ollama descargado si se usan `answer`, `answer-chat` o `chat-ui`.
+- Acceso a OpenAI y cuota disponible para `answer`, `answer-chat` y `chat-ui`.
 - Ngrok instalado y autenticado si se quiere publicar `chat-ui` fuera de la red local.
 - En Windows, los comandos estan pensados para funcionar desde PowerShell.
 
@@ -106,12 +105,10 @@ RERANKER_API_URL=https://api.jina.ai/v1/rerank
 RERANKER_TIMEOUT_SECONDS=60
 RERANK_CANDIDATE_K=30
 RERANK_TOP_K=6
-OLLAMA_MODEL=llama3.1:8b
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_TEMPERATURE=0.2
-OLLAMA_NUM_CTX=8192
-OLLAMA_NUM_PREDICT=900
-OLLAMA_TIMEOUT_SECONDS=180
+OPENAI_GENERATION_MODEL=gpt-5-mini
+OPENAI_REASONING_EFFORT=low
+OPENAI_MAX_OUTPUT_TOKENS=900
+OPENAI_GENERATION_TIMEOUT_SECONDS=180
 RAG_MAX_CONTEXT_CHARS=18000
 RAG_MAX_CHUNK_CHARS=2600
 ```
@@ -121,7 +118,7 @@ Notas:
 - `EXTRACTION_MODE` admite `page_image` y `page_pdf`.
 - `DEFAULT_SECURITY_LEVEL` debe ser `A`, `B`, `C` o `D`.
 - Los aliases aceptados en CLI para seguridad son `public`, `internal`, `confidential` y `restricted`.
-- El loader de Ollama usa `OLLAMA_MODEL` si existe; si no existe, el fallback real del loader es `qwen2.5:1.5b`.
+- La generacion usa `gpt-5-mini` por defecto y puede configurarse mediante `OPENAI_GENERATION_MODEL`.
 
 ## Comandos principales
 
@@ -197,7 +194,7 @@ El indexador vectorial usa `content_for_embedding`; si falta, usa `content`. Chr
 Buscar con BM25 + embeddings + RRF + reranking mediante Jina API:
 
 ```bash
-python -m src.retrieval.hybrid.cli search --query "Como se renueva el contrato de mantenimiento?" --bm25-index data/indexes/bm25 --chroma-persist-dir data/indexes/chroma --chroma-collection rag_chunks_openai --bm25-top-k 40 --embedding-top-k 40 --rerank-candidate-k 30 --rerank-top-k 6 --show-fusion-details
+python -m src.retrieval.hybrid.cli search --query "Como se renueva el contrato de mantenimiento?" --bm25-index data/indexes/bm25 --chroma-persist-dir data/indexes/chroma --chroma-collection rag_chunks_openai --bm25-top-k 30 --embedding-top-k 30 --rerank-candidate-k 20 --rerank-top-k 5 --show-fusion-details
 ```
 
 Buscar sin reranker:
@@ -232,26 +229,19 @@ python -m src.retrieval.hybrid.cli eval --dataset data/evaluation/retrieval_ques
 
 El dataset de evaluacion debe ser JSON y puede usar `expected_chunk_ids` o `expected_source_file`.
 
-## Generacion con Ollama
+## Generacion con OpenAI
 
-La generacion final vive en `src/generation/ollama/`. Toma los chunks recuperados por el retriever hibrido, construye contexto numerado `[S1]`, `[S2]`, etc., y pide al modelo que responda solo con la evidencia disponible.
+La generacion final vive en `src/generation/openai/`. Toma los chunks recuperados por el retriever hibrido, construye contexto numerado `[S1]`, `[S2]`, etc., y usa Responses API para responder solo con la evidencia disponible.
 
-En salida Markdown, `answer` y `answer-chat` imprimen la respuesta de Ollama en streaming y anaden las fuentes al finalizar. La salida JSON espera a tener el `RAGAnswer` completo para emitir JSON valido.
-
-Requisitos:
-
-```bash
-ollama pull llama3.1:8b
-ollama serve
-```
+En salida Markdown, `answer` y `answer-chat` imprimen la respuesta de OpenAI en streaming y anaden las fuentes al finalizar. La salida JSON espera a tener el `RAGAnswer` completo para emitir JSON valido.
 
 Respuesta unica:
 
 ```bash
-python -m src.retrieval.hybrid.cli answer --query "Como se renueva el contrato de mantenimiento?" --bm25-index data/indexes/bm25 --chroma-persist-dir data/indexes/chroma --chroma-collection rag_chunks_openai --ollama-model llama3.1:8b
+python -m src.retrieval.hybrid.cli answer --query "Como se renueva el contrato de mantenimiento?" --bm25-index data/indexes/bm25 --chroma-persist-dir data/indexes/chroma --chroma-collection rag_chunks_openai --openai-generation-model gpt-5-mini
 ```
 
-Chat RAG con Ollama:
+Chat RAG con OpenAI:
 
 ```bash
 python -m src.retrieval.hybrid.cli answer-chat --bm25-index data/indexes/bm25 --chroma-persist-dir data/indexes/chroma --chroma-collection rag_chunks_openai
@@ -282,7 +272,7 @@ Configurar ngrok:
 ngrok config add-authtoken TU_TOKEN_DE_NGROK
 ```
 
-`chat-ui` levanta una interfaz en el navegador para preguntar al RAG y ver respuesta, fuentes recuperadas, secciones, paginas y puntuaciones. Usa el mismo flujo que `answer-chat`: retrieval hibrido, reranking si esta activado y generacion con Ollama. Con `--ngrok`, el comando arranca el servidor local, lanza `ngrok http`, lee la URL HTTPS desde la API local de ngrok y la muestra por consola. Al pulsar Ctrl+C se detienen tanto el servidor como el tunel.
+`chat-ui` levanta una interfaz en el navegador para preguntar al RAG y ver respuesta, fuentes recuperadas, secciones, paginas y puntuaciones. Usa el mismo flujo que `answer-chat`: retrieval hibrido, reranking si esta activado y generacion con OpenAI. Con `--ngrok`, el comando arranca el servidor local, lanza `ngrok http`, lee la URL HTTPS desde la API local de ngrok y la muestra por consola. Al pulsar Ctrl+C se detienen tanto el servidor como el tunel.
 
 Opciones utiles de ngrok:
 
@@ -327,7 +317,7 @@ outputs/NombreDocumento/
 - `src/indexing/bm25/`: tokenizador espanol simple, construccion/persistencia del indice BM25 y busqueda lexica.
 - `src/indexing/embeddings/`: carga chunks, genera embeddings OpenAI por batches, persiste Chroma y recupera resultados vectoriales.
 - `src/retrieval/hybrid/`: aplica filtros, ejecuta BM25 y embeddings, fusiona con Reciprocal Rank Fusion, rerankea mediante Jina API y formatea salidas.
-- `src/generation/ollama/`: cliente HTTP `/api/chat`, preparacion de contexto con fuentes, prompt RAG y formateo Markdown/JSON.
+- `src/generation/openai/`: cliente de OpenAI Responses API, preparacion de contexto con fuentes, prompt RAG y formateo Markdown/JSON.
 
 ## Filtros y seguridad
 
@@ -349,13 +339,13 @@ python -m unittest discover -s tests
 python -m compileall src tests
 ```
 
-Los tests actuales son `unittest` y cubren procesado, metadatos/registro, limpieza, chunking, BM25, embeddings, retrieval hibrido y generacion Ollama con cliente falso.
+Los tests actuales son `unittest` y cubren procesado, metadatos/registro, limpieza, chunking, BM25, embeddings, retrieval hibrido y generacion OpenAI con cliente falso.
 
 ## Limitaciones conocidas
 
 - El flujo de entrada implementado trabaja con PDFs; no hay ingesta funcional de Word, HTML u otros formatos.
 - Extraccion, limpieza y embeddings dependen de OpenAI y requieren red/API key.
-- La generacion final requiere Ollama local arrancado y modelo descargado.
+- La generacion final requiere acceso a OpenAI, credencial y cuota disponible.
 - `data/evaluation/retrieval_questions.json` se usa en ejemplos de CLI, pero no existe como dataset confirmado en el arbol inspeccionado.
 - El reranker de Jina requiere `JINA_API_KEY`, acceso de red y cuota disponible. La API ofrece un nivel gratuito sujeto a limites; no debe asumirse disponibilidad o uso ilimitados.
 - Chroma puede emitir warnings de telemetria durante tests o ejecucion; no implican necesariamente fallo funcional.
